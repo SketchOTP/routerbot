@@ -27,11 +27,16 @@
  * "not observed yet" rather than replaying a stale claim from disk.
  */
 
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+
 /** Attempt plans are already short (maximumAttempts defaults to 4); cap defensively. */
 const MAX_PLAN_ENTRIES = 12;
 
 /** Recent-activity ring buffer size. Bounded so traffic cannot grow this store. */
 const DEFAULT_ACTIVITY_LIMIT = 50;
+const DEFAULT_ACTIVITY_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 function normalizePlan(plan) {
   if (!Array.isArray(plan)) {
@@ -47,7 +52,12 @@ function normalizePlan(plan) {
   }));
 }
 
-export function createRouteActivityStore({ activityLimit = DEFAULT_ACTIVITY_LIMIT } = {}) {
+export function createRouteActivityStore({
+  activityLimit = DEFAULT_ACTIVITY_LIMIT,
+  filePath = null,
+  retentionMs = DEFAULT_ACTIVITY_RETENTION_MS,
+  now = () => Date.now()
+} = {}) {
   /** provider -> { model, at, providerDefault } — last provider-model that actually returned a response. */
   const lastExecutedByProvider = new Map();
   /** provider -> { model, at, reason } — last provider-model that failed. */
@@ -55,12 +65,57 @@ export function createRouteActivityStore({ activityLimit = DEFAULT_ACTIVITY_LIMI
   let latestPlan = null;
   /** Newest-first ring buffer of completed request events. */
   const activity = [];
+  let persistQueue = Promise.resolve();
+
+  function pruneExpired() {
+    const cutoff = now() - retentionMs;
+    const before = activity.length;
+    for (let index = activity.length - 1; index >= 0; index -= 1) {
+      const timestamp = Date.parse(activity[index].at ?? "");
+      if (!Number.isFinite(timestamp) || timestamp < cutoff) {
+        activity.splice(index, 1);
+      }
+    }
+    return before !== activity.length;
+  }
+
+  function persist() {
+    if (!filePath) return;
+    const snapshot = JSON.stringify(activity);
+    persistQueue = persistQueue
+      .then(async () => {
+        await fsp.mkdir(path.dirname(filePath), { recursive: true });
+        const tmpPath = `${filePath}.tmp`;
+        await fsp.writeFile(tmpPath, `${snapshot}\n`, "utf8");
+        await fsp.rename(tmpPath, filePath);
+      })
+      .catch((error) => console.warn(`route activity: persistence failed (non-fatal): ${error.message}`));
+  }
+
+  function restore() {
+    if (!filePath) return;
+    try {
+      const restored = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      if (Array.isArray(restored)) {
+        activity.push(...restored.slice(0, activityLimit));
+        if (pruneExpired() || activity.length !== restored.length) persist();
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        console.warn(`route activity: could not restore store (non-fatal): ${error.message}`);
+      }
+    }
+  }
+
+  restore();
 
   function push(event) {
+    pruneExpired();
     activity.unshift(event);
     if (activity.length > activityLimit) {
       activity.length = activityLimit;
     }
+    persist();
   }
 
   return {
@@ -106,6 +161,7 @@ export function createRouteActivityStore({ activityLimit = DEFAULT_ACTIVITY_LIMI
      * @param {boolean} [event.fallback] - execution moved past the first attempt
      * @param {string} [event.recoveredFrom] - the provider whose failure caused the move
      * @param {string} [event.failureReason] - plain-language reason, already bounded
+     * @param {object} [event.usage] - provider-reported usage metadata
      */
     recordRequest({
       success,
@@ -116,6 +172,11 @@ export function createRouteActivityStore({ activityLimit = DEFAULT_ACTIVITY_LIMI
       recoveredFrom = null,
       recoveredFromReason = null,
       failureReason = null,
+      inputTokens = null,
+      outputTokens = null,
+      reasoningTokens = null,
+      totalTokens = null,
+      monetaryCost = null,
       at = new Date().toISOString()
     } = {}) {
       push({
@@ -127,12 +188,18 @@ export function createRouteActivityStore({ activityLimit = DEFAULT_ACTIVITY_LIMI
         fallback: Boolean(fallback),
         recoveredFrom,
         recoveredFromReason,
-        failureReason
+        failureReason,
+        inputTokens,
+        outputTokens,
+        reasoningTokens,
+        totalTokens,
+        monetaryCost
       });
     },
 
     /** Newest-first recent request events for the product's Activity list. */
     recent({ limit = activityLimit } = {}) {
+      if (pruneExpired()) persist();
       return activity.slice(0, Math.max(0, Math.min(activityLimit, limit)));
     },
 
@@ -159,11 +226,16 @@ export function createRouteActivityStore({ activityLimit = DEFAULT_ACTIVITY_LIMI
       return activity.find((event) => event.success && event.fallback) ?? null;
     },
 
+    flush() {
+      return persistQueue;
+    },
+
     reset() {
       lastExecutedByProvider.clear();
       lastFailureByProvider.clear();
       latestPlan = null;
       activity.length = 0;
+      persist();
     }
   };
 }

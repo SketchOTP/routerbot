@@ -52,6 +52,9 @@ const providerSpecs = {
     authArgs: ["login", "--device-auth"],
     statusArgs: ["login", "status"],
     modelsArgs: null,
+    // codex exec --json emits lifecycle/tool events plus the final answer.
+    // Unwrap the completed agent message before returning to the client.
+    structuredOutput: true,
     runArgs: ({ model, reasoningProfile, toolExecution = false, cwd }) => [
       ...(cwd ? ["--cd", cwd] : []),
       "exec",
@@ -69,6 +72,9 @@ const providerSpecs = {
     authArgs: ["login"],
     statusArgs: ["status"],
     modelsArgs: ["models"],
+    // cursor-agent emits a JSONL event stream in --print mode. Unwrap the
+    // completed agent message before it reaches the OpenAI-compatible client.
+    structuredOutput: true,
     runArgs: ({ model, toolExecution = false }) => [
       "--print",
       "--trust",

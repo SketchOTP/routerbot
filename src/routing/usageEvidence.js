@@ -285,6 +285,20 @@ function isObject(value) {
  */
 export function extractStructuredCliContent(stdout) {
   const objects = parseJsonObjects(stdout);
+
+  // Codex/Cursor-style JSONL streams contain lifecycle and tool events as
+  // well as the answer. Only a completed agent_message is user-visible.
+  for (let i = objects.length - 1; i >= 0; i -= 1) {
+    const item = objects[i]?.item;
+    if (objects[i]?.type !== "item.completed" || item?.type !== "agent_message") {
+      continue;
+    }
+    const text = item.text ?? item.content;
+    if (typeof text === "string" && text.length) {
+      return text.trim();
+    }
+  }
+
   for (let i = objects.length - 1; i >= 0; i -= 1) {
     const object = objects[i];
     // Claude: { type: "result", result: "..." }

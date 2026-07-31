@@ -11,6 +11,9 @@
  */
 
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 import { parseExecutionProfile, reasoningEffortRank, providerGrammarSummary, hasProviderGrammar } from "../src/routing/executionProfile.js";
@@ -807,6 +810,60 @@ test("25b. routeActivity keeps planned, executed and failed provider-models dist
     activity.recordRequest({ success: true, provider: "codex", model: "gpt-5.4", durationMs: 10 });
   }
   assert.equal(activity.recent({ limit: 50 }).length, 10, "the activity buffer must not grow with traffic");
+});
+
+test("routeActivity preserves provider usage metadata for Recent Activity", () => {
+  const activity = createRouteActivityStore();
+  activity.recordRequest({
+    success: true,
+    provider: "codex",
+    model: "gpt-5.4-mini",
+    durationMs: 144700,
+    inputTokens: 59052,
+    outputTokens: 566,
+    reasoningTokens: 240,
+    totalTokens: 59858
+  });
+
+  assert.deepEqual(activity.recent()[0], {
+    at: activity.recent()[0].at,
+    success: true,
+    provider: "codex",
+    model: "gpt-5.4-mini",
+    durationMs: 144700,
+    fallback: false,
+    recoveredFrom: null,
+    recoveredFromReason: null,
+    failureReason: null,
+    inputTokens: 59052,
+    outputTokens: 566,
+    reasoningTokens: 240,
+    totalTokens: 59858,
+    monetaryCost: null
+  });
+});
+
+test("routeActivity persists a rolling 24-hour feed and restores it after restart", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "paragon-activity-"));
+  const filePath = path.join(dir, "recent-activity.json");
+  const now = Date.parse("2026-07-31T12:00:00.000Z");
+  const store = createRouteActivityStore({ filePath, now: () => now });
+  store.recordRequest({
+    at: "2026-07-31T11:00:00.000Z",
+    success: true,
+    provider: "codex",
+    model: "gpt-5.4-mini"
+  });
+  await store.flush();
+
+  const restored = createRouteActivityStore({ filePath, now: () => now });
+  assert.equal(restored.recent().length, 1, "activity should survive a restart");
+
+  const expired = createRouteActivityStore({ filePath, now: () => now + 24 * 60 * 60 * 1000 + 1 });
+  assert.equal(expired.recent().length, 0, "activity should expire after 24 hours");
+  await expired.flush();
+  assert.deepEqual(JSON.parse(await fs.readFile(filePath, "utf8")), []);
+  await fs.rm(dir, { recursive: true, force: true });
 });
 
 // ---------------------------------------------------------------- invariants

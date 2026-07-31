@@ -17,6 +17,11 @@ test("codex runArgs is always read-only sandbox", () => {
   assert.equal(args[args.indexOf("--sandbox") + 1], "read-only");
 });
 
+test("Codex and Cursor use structured output extraction", () => {
+  assert.equal(getProviderSpec("codex", {}).structuredOutput, true);
+  assert.equal(getProviderSpec("cursor", {}).structuredOutput, true);
+});
+
 test("cursor runArgs is always ask mode, never --force", () => {
   const args = getProviderSpec("cursor", {}).runArgs({ model: "" });
   assert.ok(!args.includes("--force"));

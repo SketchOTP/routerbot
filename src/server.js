@@ -102,7 +102,9 @@ const telemetryFlushTimer = setInterval(() => {
 }, 30_000);
 telemetryFlushTimer.unref?.();
 
-const routeActivity = createRouteActivityStore();
+const routeActivity = createRouteActivityStore({
+  filePath: path.join(dataDir, "recent-activity.json")
+});
 
 /**
  * Quota state persists across restarts. An allowance that resets on the 12th is

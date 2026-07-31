@@ -555,6 +555,7 @@ function recordSuccessfulRoute({ routing, outcome, durationMs, plan }) {
     expertId: outcome.attempt.expertId
   });
   const firstFailure = outcome.failures[0] ?? null;
+  const usage = outcome.usage ?? {};
   routing?.routeActivity?.recordRequest({
     success: true,
     provider: outcome.provider,
@@ -565,7 +566,12 @@ function recordSuccessfulRoute({ routing, outcome, durationMs, plan }) {
     // recovery and vice versa.
     fallback: outcome.failures.length > 0,
     recoveredFrom: firstFailure?.provider ?? null,
-    recoveredFromReason: firstFailure?.failureReason ?? null
+    recoveredFromReason: firstFailure?.failureReason ?? null,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.visibleOutputTokens,
+    reasoningTokens: usage.reasoningTokens,
+    totalTokens: usage.totalBilledTokens,
+    monetaryCost: usage.monetaryCost
   });
 }
 

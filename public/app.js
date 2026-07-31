@@ -676,17 +676,35 @@ function renderActivity(events = overview?.activity ?? []) {
       const recovery = event.fallback && event.recoveredFromReason
         ? `<span class="activity-detail">Recovered after ${escapeHtml(event.recoveredFromReason)}</span>`
         : "";
+      const usage = activityUsage(event);
       return `
         <li class="activity-item succeeded">
           <span class="activity-time">${escapeHtml(time)}</span>
           <span class="activity-body">
             <strong>${escapeHtml(event.provider ?? "")} / ${escapeHtml(event.model ?? "")}</strong>
             <span class="activity-detail">Succeeded in ${escapeHtml(duration(event.durationMs))}</span>
+            ${usage ? `<span class="activity-detail">${escapeHtml(usage)}</span>` : ""}
             ${recovery}
           </span>
         </li>`;
     })
     .join("");
+}
+
+function activityUsage(event) {
+  const parts = [];
+  if (Number.isFinite(event.inputTokens) || Number.isFinite(event.outputTokens)) {
+    const input = Number.isFinite(event.inputTokens) ? `${event.inputTokens.toLocaleString()} in` : null;
+    const output = Number.isFinite(event.outputTokens) ? `${event.outputTokens.toLocaleString()} out` : null;
+    parts.push([input, output].filter(Boolean).join(" / ") + " tokens");
+  }
+  if (Number.isFinite(event.reasoningTokens) && event.reasoningTokens > 0) {
+    parts.push(`${event.reasoningTokens.toLocaleString()} reasoning`);
+  }
+  if (Number.isFinite(event.monetaryCost)) {
+    parts.push(`$${event.monetaryCost.toFixed(4)}`);
+  }
+  return parts.join(" · ");
 }
 
 async function refreshActivity() {

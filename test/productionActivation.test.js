@@ -160,6 +160,22 @@ test("9. CLI usage is captured when the provider reports it", () => {
   assert.equal(extractStructuredCliContent(jsonl), "OK", "content must be unwrapped from the envelope");
 });
 
+test("structured CLI content returns only the completed agent message", () => {
+  const stream = [
+    { type: "thread.started", thread_id: "thread-1" },
+    { type: "turn.started" },
+    { type: "item.completed", item: { type: "agent_message", text: "I’ll summarize the project." } },
+    { type: "item.completed", item: { type: "command_execution", command: "sed -n 1,120p project_goals.md" } },
+    { type: "item.completed", item: { type: "agent_message", text: "Purple Halo is a drop-in autonomous work loop for any repository." } },
+    { type: "turn.completed" }
+  ].map((event) => JSON.stringify(event)).join("\n");
+
+  assert.equal(
+    extractStructuredCliContent(stream),
+    "Purple Halo is a drop-in autonomous work loop for any repository."
+  );
+});
+
 test("9b. a plain-text CLI reports unknown usage rather than a fabricated figure", () => {
   const usage = extractStructuredCliUsage("OK\n");
   assert.equal(usage.usageUnknown, true);
