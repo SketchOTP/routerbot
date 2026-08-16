@@ -193,7 +193,10 @@ export function buildTaskProfile({ prompt = "", body = {}, estimatedInputTokens 
    */
   const requiredCapabilities = ["chatCompletions"];
   if (body?.stream) requiredCapabilities.push("streaming");
-  if (Array.isArray(body?.tools) && body.tools.length) requiredCapabilities.push("toolExecution");
+  // OpenAI tool requests require a verified wire-level tool-call response.
+  // Native CLI execution is a different contract and must not satisfy this
+  // request by returning ordinary prose.
+  if (Array.isArray(body?.tools) && body.tools.length) requiredCapabilities.push("toolCalls");
   if (hasImageContent(body)) requiredCapabilities.push("visionInput");
   if (hasAudioContent(body)) requiredCapabilities.push("audioInput");
 
