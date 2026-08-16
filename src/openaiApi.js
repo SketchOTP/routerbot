@@ -2,7 +2,7 @@ import { createAuthMiddleware } from "./auth.js";
 import { classifyTask } from "./taskClassifier.js";
 import { LEGACY_EXPOSED_MODEL_ALIAS } from "./defaultConfig.js";
 import { createIsolatedRuntimeDir, releaseIsolatedRuntimeDir } from "./executionSandbox.js";
-import { messagesToPrompt } from "./prompt.js";
+import { messagesToPrompt, messagesToRoutingPrompt } from "./prompt.js";
 import { runProvider } from "./cli.js";
 import { addLog } from "./logStore.js";
 import { createBoundedResponseAccumulator, estimateRequestContext } from "./orchestration/contextEstimator.js";
@@ -162,6 +162,7 @@ export function registerOpenAiRoutes(app, getConfig, orchestration, getStatuses 
     const config = await getConfig();
     const policy = config.orchestration;
     const prompt = messagesToPrompt(req.body.messages);
+    const routingPrompt = messagesToRoutingPrompt(req.body.messages);
     // Retained only as a coarse label for logs and the activity feed. It is
     // not a routing input — the multidimensional request profile below is.
     const task = classifyTask(prompt);
@@ -257,7 +258,7 @@ export function registerOpenAiRoutes(app, getConfig, orchestration, getStatuses 
       // The request profile. Multidimensional and deterministic — no LLM call,
       // no network, no randomness — so a decision is reproducible.
       const taskProfile = buildTaskProfile({
-        prompt,
+        prompt: routingPrompt,
         body: req.body,
         estimatedInputTokens: contextEstimate?.estimatedInputTokens ?? null,
         hints,
