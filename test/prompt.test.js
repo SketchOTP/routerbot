@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { messagesToPrompt, messagesToRoutingPrompt } from "../src/prompt.js";
 
-test("routing classification excludes system instructions but preserves conversation content", () => {
+test("routing classification uses only operator user messages", () => {
   const messages = [
     {
       role: "system",
@@ -19,7 +19,7 @@ test("routing classification excludes system instructions but preserves conversa
   assert.ok(all.includes("Review the architecture"));
   assert.ok(routing.startsWith("USER:"));
   assert.ok(routing.includes("Summarize the current project state."));
-  assert.ok(routing.includes("The project is operating normally."));
+  assert.ok(!routing.includes("The project is operating normally."));
   assert.ok(!routing.includes("SYSTEM:"));
   assert.ok(!routing.includes("Review the architecture"));
 });

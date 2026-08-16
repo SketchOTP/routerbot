@@ -11,14 +11,14 @@ export function messagesToPrompt(messages = []) {
 /**
  * Build the task text used for automatic routing classification.
  *
- * System instructions describe the client/model contract, not the operator's
- * task. Including them in task classification lets a tool-oriented client
- * accidentally route on words such as "review", "debug", or "architecture"
- * from its protocol prompt instead of the user's request.
+ * Only operator user messages describe the task being routed. System
+ * instructions and assistant/tool history describe the protocol or prior
+ * execution, not a new task; including them can route on incidental words
+ * such as "review", "debug", or "architecture".
  */
 export function messagesToRoutingPrompt(messages = []) {
   return messagesToPrompt(
-    messages.filter((message) => String(message?.role ?? "user").toLowerCase() !== "system")
+    messages.filter((message) => String(message?.role ?? "user").toLowerCase() === "user")
   );
 }
 
