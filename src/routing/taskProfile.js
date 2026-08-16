@@ -52,11 +52,19 @@ const CONTEXT_DEMAND_BY_WORK_TYPE = Object.freeze({
 const CONTEXT_COMPLEXITY_MULTIPLIER = Object.freeze({ trivial: 0.5, normal: 1, complex: 1.25, extreme: 1.5 });
 const CONTEXT_RISK_MULTIPLIER = Object.freeze({ low: 1, normal: 1, production: 1.15, security_critical: 1.25 });
 
-/** Estimates the working context a task usually needs, independently of the prompt's current size. */
-export function estimatedContextRequirementTokens({ workType, complexity, risk, estimatedInputTokens = null, requestedMaxOutputTokens = null } = {}) {
-  const taskDemand = (CONTEXT_DEMAND_BY_WORK_TYPE[workType] ?? CONTEXT_DEMAND_BY_WORK_TYPE.unknown)
-    * (CONTEXT_COMPLEXITY_MULTIPLIER[complexity] ?? 1)
-    * (CONTEXT_RISK_MULTIPLIER[risk] ?? 1);
+/**
+ * Estimates the working context a task usually needs, independently of the
+ * prompt's current size. Tool-mediated requests are different: retrieved
+ * state arrives incrementally through tools, so semantic work-type demand
+ * must not become a hard requirement for the initial model context. Their
+ * actual request and output reservation remain hard-gated below.
+ */
+export function estimatedContextRequirementTokens({ workType, complexity, risk, outputContract = null, estimatedInputTokens = null, requestedMaxOutputTokens = null } = {}) {
+  const taskDemand = outputContract === "tool_call"
+    ? 0
+    : (CONTEXT_DEMAND_BY_WORK_TYPE[workType] ?? CONTEXT_DEMAND_BY_WORK_TYPE.unknown)
+      * (CONTEXT_COMPLEXITY_MULTIPLIER[complexity] ?? 1)
+      * (CONTEXT_RISK_MULTIPLIER[risk] ?? 1);
   const requestDemand = Math.max(0, Number(estimatedInputTokens) || 0) + Math.max(0, Number(requestedMaxOutputTokens) || 0);
   return Math.ceil(Math.max(taskDemand, requestDemand));
 }
@@ -185,7 +193,7 @@ export function buildTaskProfile({ prompt = "", body = {}, estimatedInputTokens 
 
   const outputContract = outputContractFor(body) ?? (workType === "code" || workType === "debug" ? "code" : "prose");
   const requestedMaxOutputTokens = Number.isFinite(body?.max_tokens) ? body.max_tokens : null;
-  const estimatedRequiredContextTokens = estimatedContextRequirementTokens({ workType, complexity, risk, estimatedInputTokens, requestedMaxOutputTokens });
+  const estimatedRequiredContextTokens = estimatedContextRequirementTokens({ workType, complexity, risk, outputContract, estimatedInputTokens, requestedMaxOutputTokens });
 
   /**
    * HARD requirements: capabilities PARAGON cannot emulate or verify after the

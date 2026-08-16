@@ -67,6 +67,43 @@ test("task context demand reflects the work being ranked", () => {
   }
 });
 
+test("tool-mediated architecture requests use actual request capacity, not semantic context demand", () => {
+  const profile = buildTaskProfile({
+    prompt: "design the system architecture",
+    body: {
+      tools: [{ type: "function", function: { name: "retrieve_context" } }],
+      max_tokens: 1024
+    },
+    estimatedInputTokens: 1000
+  });
+  assert.equal(profile.workType, "architecture");
+  assert.equal(profile.outputContract, "tool_call");
+  assert.equal(profile.estimatedRequiredContextTokens, 2024);
+});
+
+test("large tool-mediated requests remain protected by actual context capacity", () => {
+  const profile = buildTaskProfile({
+    prompt: "design the system architecture",
+    body: {
+      tools: [{ type: "function", function: { name: "retrieve_context" } }],
+      max_tokens: 1024
+    },
+    estimatedInputTokens: 60000
+  });
+  const result = rankCandidates([{
+    provider: "openrouter",
+    providerModelId: "large-tool-model",
+    catalogEligible: true,
+    health: "healthy",
+    isHttpProvider: true,
+    executionProfile: parseExecutionProfile("openrouter", "large-tool-model"),
+    capabilities: { chatCompletions: true, toolCalls: true },
+    contextModel: { effectiveUsableContextWindow: 50000, contextConfidence: "high", outputTokenReserve: 4096 }
+  }], { taskProfile: profile, unknownLargeContextThresholdTokens: 50000 });
+  assert.equal(result.ranked[0].excluded, true);
+  assert.equal(result.ranked[0].reasonCode, "routing.contextWindowExceeded");
+});
+
 test("context capacity changes eligibility and rank according to task demand", () => {
   const code = buildTaskProfile({ prompt: "implement a feature in the repository", estimatedInputTokens: 4000 });
   const candidate = (providerModelId, contextWindow) => ({
